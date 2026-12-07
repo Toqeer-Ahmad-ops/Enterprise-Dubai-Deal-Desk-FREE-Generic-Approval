@@ -1,0 +1,489 @@
+{
+  "name": "Day13-W1-Request-Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "day13-w1-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "dc09d066-6325-44d5-88f6-3ffa0cd649a6",
+      "name": "Webhook",
+      "webhookId": "3445077a-8baa-4e45-9dc7-dd5dfed03a0a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the incoming data - Webhook sends it in .body, Manual sends it directly\nconst b = $input.first().json.body || $input.first().json;\n\n// 2. Guard: Stop if required fields are missing - fail fast, don't create bad row\nif (!b.business_id || !b.request_type || !b.external_ref) {\n  throw new Error('Missing business_id / request_type / external_ref');\n}\n\n// 3. Build idempotency key - same order sent twice = same key = duplicate\n// Example: test-dubai-deal-desk:DISCOUNT_APPROVAL:ORD-1001\nconst key = b.business_id + ':' + b.request_type + ':' + b.external_ref;\n\n// 4. Return clean JSON for next nodes - only the fields we need, plus the key\nreturn [{\n  json: {\n    business_id: b.business_id, // which business - for generic reuse\n    request_type: b.request_type, // DISCOUNT / REFUND / LEAD etc\n    amount: b.amount, // money involved, if any\n    customer_name: b.customer_name, // who is it for\n    note: b.note, // human note from agent\n    requested_by: b.requested_by, // who asked for approval\n    external_ref: b.external_ref, // order ID from outside system\n    idempotency_key: key // our duplicate-check key from step 3\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "0ac4e9ca-8b04-4e3f-b9eb-26bc3bde135f",
+      "name": "Validate + Idempotency Key"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "tableId": "generic_approval_queue",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "idempotency_key",
+              "keyValue": "={{ $json.idempotency_key }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "1bdffd3d-e82b-4bb7-b0be-6651c4c5c28f",
+      "name": "Check Duplicate",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5700b3e0-bcea-4f65-8f28-a33d7cd5cd7e",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "5127c570-d532-40b0-b150-3122db7aa209",
+      "name": "Is Duplicate?",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "tableId": "generic_approval_queue",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "business_id",
+              "fieldValue": "={{ $('Validate + Idempotency Key').first().json.business_id }}"
+            },
+            {
+              "fieldId": "request_type",
+              "fieldValue": "={{ $('Validate + Idempotency Key').first().json.request_type }}"
+            },
+            {
+              "fieldId": "idempotency_key",
+              "fieldValue": "={{ $('Validate + Idempotency Key').first().json.idempotency_key }}\n"
+            },
+            {
+              "fieldId": "payload",
+              "fieldValue": "={{ JSON.stringify($('Validate + Idempotency Key').first().json) }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "PENDING"
+            },
+            {
+              "fieldId": "priority",
+              "fieldValue": "MEDIUM"
+            },
+            {
+              "fieldId": "reminder_count",
+              "fieldValue": "0"
+            },
+            {
+              "fieldId": "expires_at",
+              "fieldValue": "={{ new Date(Date.now() + 30*60*1000).toISOString() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        96
+      ],
+      "id": "02a14f3f-cc91-43cf-ba8c-be56b62488ab",
+      "name": "Insert PENDING",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "generic_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_id",
+              "fieldValue": "={{ $('Insert PENDING').first().json.id }}"
+            },
+            {
+              "fieldId": "business_id",
+              "fieldValue": "={{ $('Validate + Idempotency Key').first().json.business_id }}"
+            },
+            {
+              "fieldId": "event",
+              "fieldValue": "CREATED"
+            },
+            {
+              "fieldId": "old_status",
+              "fieldValue": "leave empty"
+            },
+            {
+              "fieldId": "new_status",
+              "fieldValue": "PENDING"
+            },
+            {
+              "fieldId": "actor",
+              "fieldValue": "={{ $('Validate + Idempotency Key').first().json.requested_by }}"
+            },
+            {
+              "fieldId": "detail",
+              "fieldValue": "={{ JSON.stringify({ source: 'Day13-W1' }) }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        96
+      ],
+      "id": "96a41712-65b6-45fb-91de-c77f4ee3812c",
+      "name": "Audit CREATED",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get original request data from Validate node, because $json here is only Audit output\nconst original = $('Validate + Idempotency Key').first().json;\n\n// Get approval_id from Insert PENDING, this ID is what W2 uses to approve/reject\nconst approvalId = $('Insert PENDING').first().json.id;\n\n// Shared values, used by both Telegram and WhatsApp versions below\nconst business = original.business_id;\nconst type = original.request_type;\nconst customer = original.customer_name;\nconst amount = original.amount;\nconst ref = original.external_ref;\nconst note = original.note;\n\n// TELEGRAM VERSION - HTML mode, so <b> = bold, <code> = mono box\n// Telegram Parse Mode is HTML, so <b> renders bold, <code> renders grey box for IDs\nconst telegramText =\n  '🚨 <b>NEW APPROVAL REQUEST</b>\\n' +\n  '━━━━━━━━━━━━━━━\\n' +\n  '🏢 <b>Business:</b> ' + business + '\\n' +\n  '📌 <b>Type:</b> ' + type + '\\n' +\n  '👤 <b>Customer:</b> ' + customer + '\\n' +\n  '💰 <b>Amount:</b> ' + amount + '\\n' +\n  '🧾 <b>Ref:</b> <code>' + ref + '</code>\\n' +\n  '📝 <b>Note:</b> ' + note + '\\n' +\n  '🆔 <b>Approval ID:</b> <code>' + approvalId + '</code>\\n' +\n  '⏰ <b>Expires in:</b> 30 min - needs human decision\\n' +\n  '━━━━━━━━━━━━━━━\\n' +\n  '👇 <b>Tap APPROVE or REJECT below</b>';\n\n// WHATSAPP VERSION - WhatsApp markdown, so * = bold, ``` = mono box\n// WhatsApp bold is *text*, not <b>, so we use * here or WhatsApp shows literal <b> tags\nconst whatsappText =\n  '🚨 *NEW APPROVAL REQUEST*\\n' +\n  '━━━━━━━━━━━━━━━\\n' +\n  '🏢 *Business:* ' + business + '\\n' +\n  '📌 *Type:* ' + type + '\\n' +\n  '👤 *Customer:* ' + customer + '\\n' +\n  '💰 *Amount:* ' + amount + '\\n' +\n  '🧾 *Ref:* ```' + ref + '```\\n' +\n  '📝 *Note:* ' + note + '\\n' +\n  '🆔 *Approval ID:* ```' + approvalId + '```\\n' +\n  '⏰ *Expires in:* 30 min - needs human decision\\n' +\n  '━━━━━━━━━━━━━━━\\n' +\n  '👇 *Reply APPROVE or REJECT*';\n\n// Return both versions + keep old field for backward compatibility\n// Telegram node will use approval_text_telegram, Whapi will use approval_text_whatsapp\nreturn [{\n  json: {\n    business_id: business,\n    request_type: type,\n    amount: amount,\n    customer_name: customer,\n    note: note,\n    requested_by: original.requested_by,\n    external_ref: ref,\n    idempotency_key: original.idempotency_key,\n    approval_id: approvalId,\n    approval_text: telegramText,\n    approval_text_telegram: telegramText,\n    approval_text_whatsapp: whatsappText\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        96
+      ],
+      "id": "483d8ddf-bae6-4bfb-9249-f04c40e3dcec",
+      "name": "Formatter (One Message for Both Channels)"
+    },
+    {
+      "parameters": {
+        "chatId": "6345263750",
+        "text": "={{ $json.approval_text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ APPROVE",
+                    "additionalFields": {
+                      "callback_data": "=APPROVE_{{ $json.approval_id }}"
+                    }
+                  },
+                  {
+                    "text": "❌ REJECT",
+                    "additionalFields": {
+                      "callback_data": "=REJECT_{{ $json.approval_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        192
+      ],
+      "id": "086ea735-c6cb-4aa9-83e6-07d921f53978",
+      "name": "Telegram Send (with APPROVE / REJECT buttons)",
+      "webhookId": "5ef8f52f-bdd2-4952-bdde-d68f9bc1b03f",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.whapi.cloud/messages/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"971503647641\",\n  \"body\": {{ JSON.stringify($json.approval_text) }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "0c531bf6-5bc0-4796-aa41-daba69eb2abd",
+      "name": "Whapi Send",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "J0XyQ7WSgY9DvoGe",
+          "name": "Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {
+          "clashHandling": {
+            "values": {
+              "resolveClash": "addSuffix"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1792,
+        96
+      ],
+      "id": "513d1117-5e9e-428c-b3a8-d29f431a4a94",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"PENDING\",\n  \"approval_id\": \"{{ $json.approval_id }}\",\n  \"idempotency_key\": \"{{ $json.idempotency_key }}\",\n  \"message\": \"Waiting for human approval\"\n}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2016,
+        96
+      ],
+      "id": "f06b0e85-3345-4cb8-bdd4-df521681fce7",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"PENDING\",\n  \"approval_id\": \"{{ $('Check Duplicate').first().json.id }}\",\n  \"duplicate\": true,\n  \"message\": \"Already exists, no new message sent\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "5b327d92-1490-41be-95f5-315fca708140",
+      "name": "Respond Duplicate"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate + Idempotency Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate + Idempotency Key": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Respond Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert PENDING",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert PENDING": {
+      "main": [
+        [
+          {
+            "node": "Audit CREATED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit CREATED": {
+      "main": [
+        [
+          {
+            "node": "Formatter (One Message for Both Channels)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatter (One Message for Both Channels)": {
+      "main": [
+        [
+          {
+            "node": "Whapi Send",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram Send (with APPROVE / REJECT buttons)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Whapi Send": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Send (with APPROVE / REJECT buttons)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dubai",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "fc3aa0b0-8d2d-4f12-b057-623bf60296a8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8e66c5449e72620cf9a6b99d81b6bfc7b5a4be1edd8d4a0fe864152e0171afad"
+  },
+  "nodeGroups": [],
+  "id": "bfxw8WMoF3pavND7",
+  "tags": []
+}
