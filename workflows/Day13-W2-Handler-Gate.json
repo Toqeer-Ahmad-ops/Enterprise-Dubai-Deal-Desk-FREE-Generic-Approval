@@ -1,0 +1,564 @@
+{
+  "name": "Day13-W2-Handler-Gate",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "day13-w2-handler",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c76d48d9-ae3b-4f0d-aa2e-25808e89e870",
+      "name": "Webhook",
+      "webhookId": "5763ffeb-06e1-44d2-b821-c3d3de2c87f5"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Day13-W2 Parse Handler Input - v2 fixed\n// Input: Webhook output = raw Telegram JSON directly\n// Output: clean fields for Get Approval\n\nconst raw = $input.first().json; // raw = full webhook JSON from Telegram\nconst body = raw.body ?? raw; // if n8n wraps in .body use it, else use raw directly - handles both cases\n\nlet approval_id = \"\"; // UUID of row in generic_approval_queue, used to query Supabase\nlet decision = \"\"; // APPROVED or REJECTED\nlet actor = \"\"; // who clicked - Telegram user id\nlet actor_type = \"\"; // telegram or whatsapp\nlet callback_query_id = null; // Telegram id to answer spinner, null for WhatsApp\nlet chat_id = \"\"; // chat to send confirmation to\n\nif (body.callback_query) { // Telegram button click - this is our test case\n  const cq = body.callback_query; // shortcut for callback_query object\n  callback_query_id = String(cq.id ?? \"\"); // Telegram callback id, needed for Answer Callback\n  actor = String(cq.from?.id ?? \"\"); // Telegram user id of clicker\n  actor_type = \"telegram\"; // mark source as telegram\n  chat_id = String(cq.message?.chat?.id ?? cq.from?.id ?? \"\"); // chat to reply to, fallback to user id\n  const data = String(cq.data ?? \"\"); // callback_data from W1, e.g. APPROVE:uuid\n  // Extract UUID with regex - works even if separator is : _ or |\n  const uuidMatch = data.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i); // find uuid pattern in data\n  if (uuidMatch) approval_id = uuidMatch[0]; // if found, use it\n  // Decide APPROVED vs REJECTED from data text\n  if (data.toUpperCase().includes(\"REJECT\")) decision = \"REJECTED\"; // check REJECT first\n  else if (data.toUpperCase().includes(\"APPROV\")) decision = \"APPROVED\"; // APPROVE / APPROVED\n  // Fallback: if no UUID found, split by : _ | and take second part\n  if (!approval_id) { // only if regex failed\n    const parts = data.split(/[:_|]/); // split on colon, underscore, pipe\n    if (parts.length >= 2) approval_id = parts[1].trim(); // second part is id\n  }\n} else if (body.message) { // Fallback: plain Telegram message, not button\n  actor = String(body.message.from?.id ?? \"\"); // sender id\n  actor_type = \"telegram\"; // mark as telegram\n  chat_id = String(body.message.chat?.id ?? \"\"); // chat to reply to\n}\n\nreturn [{ json: { approval_id, decision, actor, actor_type, callback_query_id, chat_id } }]; // return clean fields for next nodes"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "6e1761c2-067e-4b5c-af59-80aa0a877495",
+      "name": "Parse Handler Input"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "tableId": "generic_approval_queue",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "keyValue": "={{ $('Parse Handler Input').first().json.approval_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "1abf620f-4756-45e4-ac1a-3891dd340eca",
+      "name": "Get Approval",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ce9d8ec4-3413-47bd-a138-b44d6843046d",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "PENDING",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "f6d2d3e8-df9e-44dd-afb3-f668f634ba36",
+      "name": "Is PENDING?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d0ed7da3-1b54-45c1-a6cb-9b897196148c",
+              "leftValue": "={{ $('Parse Handler Input').first().json.actor }}",
+              "rightValue": "6345263750",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "562b4ff3-839a-4257-b74f-2286e36448ac",
+              "leftValue": "={{ $('Parse Handler Input').first().json.actor }}",
+              "rightValue": "971527863114",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "885b1b5d-5757-4b2e-b806-373a8b652fbf",
+      "name": "Is Authorized?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "generic_approval_queue",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Parse Handler Input').first().json.approval_id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $('Parse Handler Input').first().json.decision }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -192
+      ],
+      "id": "e16db6cf-1390-4143-9870-08bf37978584",
+      "name": "Update Status",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "generic_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_id",
+              "fieldValue": "={{ $('Parse Handler Input').first().json.approval_id }}"
+            },
+            {
+              "fieldId": "business_id",
+              "fieldValue": "={{ $('Get Approval').first().json.business_id }}"
+            },
+            {
+              "fieldId": "event",
+              "fieldValue": "={{ $('Parse Handler Input').first().json.decision }}"
+            },
+            {
+              "fieldId": "old_status",
+              "fieldValue": "PENDING"
+            },
+            {
+              "fieldId": "new_status",
+              "fieldValue": "={{ $('Parse Handler Input').first().json.decision }}"
+            },
+            {
+              "fieldId": "actor",
+              "fieldValue": "={{ $('Parse Handler Input').first().json.actor }}"
+            },
+            {
+              "fieldId": "detail",
+              "fieldValue": "Day13-W2 - decision via Telegram / WhatsApp"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        -192
+      ],
+      "id": "15e6f1ba-8da1-4345-9fd6-77301c129e04",
+      "name": "Audit",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $('Parse Handler Input').first().json.callback_query_id }}",
+        "additionalFields": {
+          "text": "={{ $('Parse Handler Input').first().json.decision }} - Updating..."
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        -192
+      ],
+      "id": "66aca4f9-364e-4542-a5aa-b1de76b41371",
+      "name": "Answer Callback",
+      "webhookId": "81c27814-2eeb-49e0-93e3-a4e61e9d44c4",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Parse Handler Input').first().json.chat_id }}",
+        "text": "=✅ {{ $('Parse Handler Input').first().json.decision }} - Approval {{ $('Parse Handler Input').first().json.approval_id }} updated",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        -192
+      ],
+      "id": "d9b369bb-1125-4b95-8cbd-bfb24e5688ab",
+      "name": "Telegram Confirm",
+      "webhookId": "c8b198d7-13b8-4ea3-9543-7d11f4458a8a",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.whapi.cloud/messages/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"971503647641\",\n  \"body\": {{ JSON.stringify('✅ ' + $('Parse Handler Input').first().json.decision + ' - Approval ' + $('Parse Handler Input').first().json.approval_id + ' updated') }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        -192
+      ],
+      "id": "0192ab9f-873c-49d4-b7ed-a462824f5254",
+      "name": "Whapi Confirm",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "J0XyQ7WSgY9DvoGe",
+          "name": "Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"{{ $('Parse Handler Input').first().json.decision }}\",\n  \"approval_id\": \"{{ $('Parse Handler Input').first().json.approval_id }}\",\n  \"message\": \"Updated\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2240,
+        -192
+      ],
+      "id": "fa9a1900-8dad-4006-8cd2-cab874491870",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $('Parse Handler Input').first().json.callback_query_id }}",
+        "additionalFields": {
+          "text": "Already decided - this approval was already APPROVED / REJECTED"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        192
+      ],
+      "id": "203fe2e8-3f84-4104-adbe-453785a90b77",
+      "name": "Already Decided",
+      "webhookId": "ac7e63cb-f4d8-4cf1-baf1-1477e59c8b99",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"already_decided\",\n  \"approval_id\": \"{{ $('Parse Handler Input').first().json.approval_id }}\",\n  \"message\": \"Already decided, no change\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        192
+      ],
+      "id": "b72f93d8-8a58-4b0c-9847-4a06c131a56c",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $('Parse Handler Input').first().json.callback_query_id }}",
+        "additionalFields": {
+          "text": "Unauthorized - only approver can decide"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "e5be1601-50ff-4e1f-a9bf-d68d9e86c684",
+      "name": "Unauthorized",
+      "webhookId": "6259a39d-6df0-4007-b3aa-266630cd4e76",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"unauthorized\",\n  \"approval_id\": \"{{ $('Parse Handler Input').first().json.approval_id }}\",\n  \"message\": \"Actor not authorized\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "24f68180-f39a-404b-ba80-dda48f4aeac8",
+      "name": "Respond to Webhook2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Handler Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Handler Input": {
+      "main": [
+        [
+          {
+            "node": "Get Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approval": {
+      "main": [
+        [
+          {
+            "node": "Is PENDING?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is PENDING?": {
+      "main": [
+        [
+          {
+            "node": "Is Authorized?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Decided",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Authorized?": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status": {
+      "main": [
+        [
+          {
+            "node": "Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit": {
+      "main": [
+        [
+          {
+            "node": "Answer Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Callback": {
+      "main": [
+        [
+          {
+            "node": "Telegram Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Confirm": {
+      "main": [
+        [
+          {
+            "node": "Whapi Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Whapi Confirm": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Decided": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unauthorized": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c043c89c-020c-4bd8-b8b9-07fa75a1a830",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8e66c5449e72620cf9a6b99d81b6bfc7b5a4be1edd8d4a0fe864152e0171afad"
+  },
+  "nodeGroups": [],
+  "id": "MbYYO0WSaRMN5qF2",
+  "tags": []
+}

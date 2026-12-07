@@ -1,0 +1,450 @@
+{
+  "name": "Day13-W3-Timeout-Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "321b1291-071f-4842-8907-2d4dc23a4137",
+      "name": "Checks every 5 min for approvals"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "generic_approval_queue",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "PENDING"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "4b41c268-33fd-43de-a488-2bad0f6d2e41",
+      "name": "Get Stuck PENDING",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Day13-W3 Split Reminder vs Expired\n// Input: $input.all() = list of PENDING rows from Get Stuck PENDING\n// Output: same rows + age_minutes + age_human + ref_clean + action + customer_clean + amount_clean + note_clean\n\nconst now = new Date(); // current time, UTC - same as Supabase created_at, so diff is correct\nconst rows = $input.all(); // all PENDING rows, could be 0, 1, or many\nconst out = []; // empty list to fill with classified rows\n\nfor (const item of rows) { // loop through each PENDING row\n  const row = item.json; // one approval row, e.g. ORD-1009\n  const created = new Date(row.created_at); // when approval was created\n  const ageMin = (now - created) / 1000 / 60; // age in minutes = diff in ms / 1000 / 60\n  let action = \"ignore\"; // default: too fresh, do nothing\n  if (ageMin >= 30) action = \"expire\"; // 30+ min stuck = EXPIRED, must close it\n  else if (ageMin >= 15) action = \"remind\"; // 15-30 min stuck = REMINDER, nudge approver\n  // NEW 1: ref_clean = last part of composite key, ORD-1009 not test-dubai-deal-desk:DISCOUNT_APPROVAL:ORD-1009\n  const ref_clean = String(row.idempotency_key ?? row.external_ref ?? \"\").split(':').pop().trim(); // trim removes \\n / spaces from ReqBin paste\n  // NEW 2: age_human = 35 min, 1h 5m, 2d 1h - recruiter reads this, not 2921 min\n  const totalMin = Math.floor(ageMin); // floor age to whole minutes\n  let age_human = totalMin + \" min\"; // default: 35 min\n  if (totalMin >= 1440) age_human = Math.floor(totalMin / 1440) + \"d \" + Math.floor((totalMin % 1440) / 60) + \"h\"; // 2921 min = 2d 0h\n  else if (totalMin >= 60) age_human = Math.floor(totalMin / 60) + \"h \" + (totalMin % 60) + \"m\"; // 75 min = 1h 15m\n  // NEW 3: payload is STRING in Supabase, not object - screenshot shows \"{\\\"customer\\\":\\\"Test Customer\\\",\\\"amount\\\":250}\"\n  const payloadRaw = row.payload; // raw payload from DB, string or object or null\n  let payloadObj = {}; // default empty object if parse fails or payload is null\n  try { // try to parse payload safely, don't crash W3 if payload is bad\n    payloadObj = typeof payloadRaw === 'string' ? JSON.parse(payloadRaw) : (payloadRaw ?? {}); // if string, parse to object, if object use it, if null use empty\n  } catch (e) { // if JSON.parse fails, e.g. malformed string\n    payloadObj = {}; // keep empty, fallbacks below will use Unknown / 0\n  } // end try-catch for payload parsing\n  const customer_clean = payloadObj.customer ?? 'Unknown'; // customer from payload, e.g. Test Customer\n  const amount_clean = payloadObj.amount ?? 0; // amount from payload, e.g. 250\n  const note_clean = payloadObj.note ?? ''; // note from payload, e.g. 10% discount\n  out.push({ json: { ...row, age_minutes: totalMin, age_human, ref_clean, action, customer_clean, amount_clean, note_clean } }); // keep all original + new fields\n} // end loop for each row\n\nreturn out; // return classified rows for IF nodes"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "0c7c0bc1-9010-4e1d-9ce5-47e6787f4946",
+      "name": "Split Reminder vs Expired"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "010420a4-fa5b-4525-a33b-7e2319763b49",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "expire",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "9e81a662-224e-4d7e-8e8f-5c58a0f5e311",
+      "name": "Is Expired?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "90e93b47-4a04-4a64-b1e9-65c3df3fb84f",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "remind",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        96
+      ],
+      "id": "9d4cf9c9-b766-40eb-b3d3-8d8c3926e550",
+      "name": "Is Reminder?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "generic_approval_queue",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "EXPIRED"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "63ec7746-3421-4cfd-b052-27655ad664f4",
+      "name": "Update to EXPIRED",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "generic_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "approval_id",
+              "fieldValue": "={{ $json.id }}"
+            },
+            {
+              "fieldId": "business_id",
+              "fieldValue": "={{ $json.business_id }}"
+            },
+            {
+              "fieldId": "event",
+              "fieldValue": "EXPIRED"
+            },
+            {
+              "fieldId": "old_status",
+              "fieldValue": "PENDING"
+            },
+            {
+              "fieldId": "new_status",
+              "fieldValue": "EXPIRED"
+            },
+            {
+              "fieldId": "actor",
+              "fieldValue": "system-timeout"
+            },
+            {
+              "fieldId": "detail",
+              "fieldValue": "Day13-W3 - timeout after 30 min"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "cf2be044-7a50-4380-9b97-15f36ac2c8c5",
+      "name": "Audit Expired",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "6345263750",
+        "text": "={{ '🚨🚨 <b>TIMEOUT - APPROVAL EXPIRED</b> 🚨🚨\\n\\n🏢 <b>Business:</b> ' + $('Split Reminder vs Expired').item.json.business_id + '\\n👤 <b>Customer:</b> ' + $('Split Reminder vs Expired').item.json.customer_clean + '\\n💰 <b>Amount:</b> ' + $('Split Reminder vs Expired').item.json.amount_clean + '\\n🧾 <b>Ref:</b> <code>' + $('Split Reminder vs Expired').item.json.ref_clean + '</code>\\n🆔 <b>Approval ID:</b> <code>' + $('Split Reminder vs Expired').item.json.id + '</code>\\n⏰ <b>Waited:</b> ' + $('Split Reminder vs Expired').item.json.age_human + ' (Timeout: 30 min)\\n\\n❌ <b>Auto-closed by SYSTEM.</b> No money / action taken.\\n✅ <b>Human-in-the-Loop protected:</b> System did NOT approve without you.\\n👉 <b>Next:</b> Create new request if still needed.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        -96
+      ],
+      "id": "83e23242-60df-475a-803d-7f80d24c6806",
+      "name": "Telegram Expired",
+      "webhookId": "7d53c45b-a323-4598-be55-d430f116dbdf",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.whapi.cloud/messages/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"971503647641\",\n  \"body\": {{ JSON.stringify('🚨🚨 *TIMEOUT - APPROVAL EXPIRED* 🚨🚨\\n\\n🏢 *Business:* ' + $('Split Reminder vs Expired').item.json.business_id + '\\n👤 *Customer:* ' + $('Split Reminder vs Expired').item.json.customer_clean + '\\n💰 *Amount:* ' + $('Split Reminder vs Expired').item.json.amount_clean + '\\n🧾 *Ref:* ```' + $('Split Reminder vs Expired').item.json.ref_clean + '```\\n🆔 *Approval ID:* ```' + $('Split Reminder vs Expired').item.json.id + '```\\n⏰ *Waited:* ' + $('Split Reminder vs Expired').item.json.age_human + ' (Timeout: 30 min)\\n\\n❌ *Auto-closed by SYSTEM.* No money taken.\\n✅ *Human-in-the-Loop protected:* System did NOT approve without you.\\n👉 *Next:* Create new request if needed.') }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        -96
+      ],
+      "id": "c34b2803-d0eb-46dd-ac15-d3949b764333",
+      "name": "Whapi Expired",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "J0XyQ7WSgY9DvoGe",
+          "name": "Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "6345263750",
+        "text": "={{ '⏰⏰ <b>REMINDER - APPROVAL STILL PENDING</b> ⏰⏰\\n\\n🏢 <b>Business:</b> ' + $('Split Reminder vs Expired').item.json.business_id + '\\n📌 <b>Type:</b> ' + $('Split Reminder vs Expired').item.json.request_type + '\\n👤 <b>Customer:</b> ' + $('Split Reminder vs Expired').item.json.customer_clean + '\\n💰 <b>Amount:</b> ' + $('Split Reminder vs Expired').item.json.amount_clean + '\\n🧾 <b>Ref:</b> <code>' + $('Split Reminder vs Expired').item.json.ref_clean + '</code>\\n🆔 <b>Approval ID:</b> <code>' + $('Split Reminder vs Expired').item.json.id + '</code>\\n⏰ <b>Waiting:</b> ' + $('Split Reminder vs Expired').item.json.age_human + ' (Expires at 30 min)\\n\\n⚠️ <b>Action needed in 9 min</b> - or system will auto-close.\\n👉 <b>Tap APPROVE / REJECT now</b>' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        96
+      ],
+      "id": "240e9ae8-16c0-453d-a223-1699122cb715",
+      "name": "Telegram Reminder",
+      "webhookId": "5aff1345-1524-48e4-b1ef-9d8c4d016b8d",
+      "credentials": {
+        "telegramApi": {
+          "id": "AcnnyXRYpoHq8gG0",
+          "name": "Telegram Dubai Deal Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gate.whapi.cloud/messages/text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"971503647641\",\n  \"body\": {{ JSON.stringify('⏰⏰ *REMINDER - APPROVAL STILL PENDING* ⏰⏰\\n\\n🏢 *Business:* ' + $('Split Reminder vs Expired').item.json.business_id + '\\n📌 *Type:* ' + $('Split Reminder vs Expired').item.json.request_type + '\\n👤 *Customer:* ' + $('Split Reminder vs Expired').item.json.customer_clean + '\\n💰 *Amount:* ' + $('Split Reminder vs Expired').item.json.amount_clean + '\\n🧾 *Ref:* ```' + $('Split Reminder vs Expired').item.json.ref_clean + '```\\n⏰ *Waiting:* ' + $('Split Reminder vs Expired').item.json.age_human + ' (Expires at 30 min)\\n\\n⚠ *Action needed in 9 min* - or system will auto-close.\\n👉 Reply *APPROVE ' + $('Split Reminder vs Expired').item.json.ref_clean + '* or *REJECT ' + $('Split Reminder vs Expired').item.json.ref_clean + '*') }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        96
+      ],
+      "id": "b4d4f9b5-2f13-4bd5-8272-3b32e6380ea0",
+      "name": "Whapi Reminder",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "J0XyQ7WSgY9DvoGe",
+          "name": "Header Auth"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Checks every 5 min for approvals": {
+      "main": [
+        [
+          {
+            "node": "Get Stuck PENDING",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Stuck PENDING": {
+      "main": [
+        [
+          {
+            "node": "Split Reminder vs Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Reminder vs Expired": {
+      "main": [
+        [
+          {
+            "node": "Is Expired?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Expired?": {
+      "main": [
+        [
+          {
+            "node": "Update to EXPIRED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Reminder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update to EXPIRED": {
+      "main": [
+        [
+          {
+            "node": "Audit Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Expired": {
+      "main": [
+        [
+          {
+            "node": "Telegram Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Expired": {
+      "main": [
+        [
+          {
+            "node": "Whapi Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Reminder?": {
+      "main": [
+        [
+          {
+            "node": "Telegram Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Reminder": {
+      "main": [
+        [
+          {
+            "node": "Whapi Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dubai",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "32decf0d-129e-4bb6-81a1-79e00c54b50b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8e66c5449e72620cf9a6b99d81b6bfc7b5a4be1edd8d4a0fe864152e0171afad"
+  },
+  "nodeGroups": [],
+  "id": "oMfpg6ZVpHCtH2uc",
+  "tags": []
+}

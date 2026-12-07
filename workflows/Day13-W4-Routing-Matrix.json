@@ -1,0 +1,329 @@
+{
+  "name": "Day13-W4-Routing-Matrix",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "day13-w4-routing",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        -112
+      ],
+      "id": "5fa9dacd-f295-42bf-a79f-40b212594699",
+      "name": "Webhook",
+      "webhookId": "affe335b-7080-4aeb-995d-e9fb2a1c9523"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "generic_routing_rules",
+        "returnAll": true,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "is_active",
+              "condition": "eq",
+              "keyValue": "={{ true }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        -112
+      ],
+      "id": "8aea91b5-59af-47bb-9967-d24310ab6ad2",
+      "name": "Get Routing Rules",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Day13-W4 Keyword Match\n// Input: $input.all() = rules from Get Routing Rules, Webhook = original request\n// Output: 1 row with original request + matched rule + routing decision\n\nconst webhookRaw = $('Webhook').first().json; // Webhook output, flat or wrapped\nconst req = webhookRaw.body ?? webhookRaw; // request object: {business_id, request_type, amount, note, customer}\nconst note = String(req.note ?? '').toLowerCase(); // note lowercased for case-insensitive match\nconst requestType = String(req.request_type ?? '').toLowerCase(); // request_type lowercased\nconst customer = String(req.customer ?? '').toLowerCase(); // customer lowercased\nconst searchText = note + ' ' + requestType + ' ' + customer; // combined text to search keywords in, e.g. \"10% discount... discount_approval test customer\"\n\nconst rules = $input.all(); // all rules for this request_type, e.g. 1 rule for DISCOUNT_APPROVAL\nlet matched = null; // default: no match, will go to Gemini\nfor (const item of rules) { // loop through each rule\n  const rule = item.json; // one rule: {keyword, request_type, approver, priority}\n  const keyword = String(rule.keyword ?? '').toLowerCase(); // keyword lowercased, e.g. discount\n  if (keyword && searchText.includes(keyword)) { // if search text contains keyword\n    matched = rule; // first matching rule wins\n    break; // stop at first match, don't check rest\n  } // end if keyword matches\n} // end loop through rules\n\nreturn [{ json: { ...req, matched_keyword: matched?.keyword ?? null, matched_approver: matched?.approver ?? null, matched_priority: matched?.priority ?? null, has_match: matched !== null, match_source: matched ? 'keyword' : 'none' } }]; // keep original + matched fields, has_match true/false for IF node"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        -112
+      ],
+      "id": "ea5f0e77-544e-4bae-84e1-8b9b3b52b2da",
+      "name": "Keyword Match"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "bdfdc9c1-5da1-45ca-aa8b-ea14d7332408",
+              "leftValue": "={{ $json.has_match }}",
+              "rightValue": "={{ true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        -112
+      ],
+      "id": "e2fdc170-379a-4bc7-b080-cc565493c775",
+      "name": "Is Match?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Day13-W4 Parse Gemini\n// Input: Gemini Fallback output - content.parts[0].text holds JSON string\n// Output: same shape as Keyword Match, but match_source = gemini\nconst geminiOutput = $input.first().json; // Gemini node output\nconst geminiText = geminiOutput.content?.parts?.[0]?.text ?? geminiOutput.text ?? ''; // text from Gemini, fallback to text field\nconst cleanText = String(geminiText).replace('```json', '').replace('```', '').trim(); // remove markdown fences\nlet parsed = {}; // default empty if parse fails\ntry { // try to parse Gemini JSON safely\n  parsed = JSON.parse(cleanText); // parse clean JSON to object\n} catch (e) { // if Gemini returned bad JSON\n  parsed = { approver: 'approver-1', priority: 'MEDIUM', reason: 'Gemini parse failed, default' }; // fallback default\n} // end try-catch\nconst webhookRaw = $('Webhook').first().json; // original request from Webhook\nconst req = webhookRaw.body ?? webhookRaw; // request object\nreturn [{ json: { ...req, matched_keyword: null, matched_approver: parsed.approver ?? 'approver-1', matched_priority: parsed.priority ?? 'MEDIUM', has_match: false, match_source: 'gemini', gemini_reason: parsed.reason ?? '' } }]; // has_match false because keyword missed"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        -32
+      ],
+      "id": "8255d34b-4cee-40a7-857d-acab6742d51a",
+      "name": "Parse Gemini"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "Gemini 2.5 Flash-Lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Classify this approval request and return ONLY JSON, no markdown, no extra text.\n\nRequest:\n- Business: {{ $json.business_id }}\n- Type: {{ $json.request_type }}\n- Amount: {{ $json.amount }}\n- Customer: {{ $json.customer }}\n- Note: {{ $json.note }}\n\nRules:\n- If note mentions refund, money back, return -> approver: approver-1, priority: HIGH\n- If note mentions discount, offer, price cut -> approver: approver-1, priority: MEDIUM\n- If note mentions stock, inventory, out of stock -> approver: approver-1, priority: MEDIUM\n- If note mentions lead, follow-up, new client -> approver: approver-1, priority: LOW\n- If note mentions order, purchase, checkout -> approver: approver-1, priority: MEDIUM\n- If none match, use your best guess from note + type.\n\nReturn exactly this JSON shape:\n{\"approver\": \"approver-1\", \"priority\": \"HIGH\", \"reason\": \"note contains refund\"}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        -32
+      ],
+      "id": "c1fb39a6-1b1c-4af3-9c2e-d50855bdd35b",
+      "name": "Gemini Fallback",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "24HMO98yb3N7ucpr",
+          "name": "Gemini Toqeer Prod"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Day13-W4 Format Routing\n// Input: from Keyword Match (TRUE) or Parse Gemini (FALSE) - both have same shape: matched_approver, matched_priority\n// Output: 1 row with final routing decision\n\nconst row = $input.first().json; // one row with matched fields\nconst approver = row.matched_approver ?? 'approver-1'; // approver from keyword or Gemini\nconst priority = row.matched_priority ?? 'MEDIUM'; // priority HIGH / MEDIUM / LOW\nconst reason = row.match_source === 'keyword' ? 'Keyword matched: ' + (row.matched_keyword ?? '') : (row.gemini_reason ?? ''); // reason for audit, no extra prefix\nreturn [{ json: { ...row, routing_approver: approver, routing_priority: priority, routing_reason: reason, routing_channel: 'telegram', routed_at: new Date().toISOString() } }]; // keep original + final decision"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        -112
+      ],
+      "id": "45e8ab6e-dd73-410b-895f-41944d811aaa",
+      "name": "Format Routing"
+    },
+    {
+      "parameters": {
+        "tableId": "generic_audit_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "business_id",
+              "fieldValue": "={{ $json.business_id }}"
+            },
+            {
+              "fieldId": "event",
+              "fieldValue": "ROUTED"
+            },
+            {
+              "fieldId": "old_status",
+              "fieldValue": "NEW"
+            },
+            {
+              "fieldId": "new_status",
+              "fieldValue": "ROUTED"
+            },
+            {
+              "fieldId": "actor",
+              "fieldValue": "system-routing"
+            },
+            {
+              "fieldId": "detail",
+              "fieldValue": "={{ 'Routed to ' + $json.routing_approver + ' priority ' + $json.routing_priority + ' via ' + $json.match_source + ' - ' + $json.routing_reason }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        -112
+      ],
+      "id": "4f706b22-c771-4f8b-bf6b-1690295bc558",
+      "name": "Audit Routing",
+      "credentials": {
+        "supabaseApi": {
+          "id": "uwAmK3QR0J2Wd1go",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1920,
+        -112
+      ],
+      "id": "3b7c1eab-49c0-4898-a7fa-e924bd4b3660",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Routing Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Routing Rules": {
+      "main": [
+        [
+          {
+            "node": "Keyword Match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keyword Match": {
+      "main": [
+        [
+          {
+            "node": "Is Match?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Match?": {
+      "main": [
+        [
+          {
+            "node": "Format Routing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Fallback": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini": {
+      "main": [
+        [
+          {
+            "node": "Format Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Routing": {
+      "main": [
+        [
+          {
+            "node": "Audit Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Routing": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "98523248-3474-4eca-97fa-5b913198bc24",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8e66c5449e72620cf9a6b99d81b6bfc7b5a4be1edd8d4a0fe864152e0171afad"
+  },
+  "nodeGroups": [],
+  "id": "c2kKyMOWeir7OZ7c",
+  "tags": []
+}
