@@ -1,17 +1,21 @@
 # ✅🛡️ Day13-Generic-Approval-DXB – Enterprise Dubai Deal Desk – FREE Stack
 
-![n8n 2.47.4](https://img.shields.io/badge/n8n-2.47.4-EA4B71)
-![Supabase Postgres](https://img.shields.io/badge/Supabase-Postgres-3ECF8E)
-![Telegram Bot API](https://img.shields.io/badge/Telegram-Bot_API-26A5E4)
-![Whapi](https://img.shields.io/badge/Whapi-WhatsApp-25D366)
+![n8n 2.47.4](https://img.shields.io/badge/n8n-2.47.4-EA4B71?logo=n8n&logoColor=white)
+![Supabase Postgres](https://img.shields.io/badge/Supabase-Postgres-3ECF8E?logo=supabase&logoColor=white)
+![Telegram Bot API](https://img.shields.io/badge/Telegram-Bot_API-26A5E4?logo=telegram&logoColor=white)
+![Whapi WhatsApp](https://img.shields.io/badge/Whapi-WhatsApp-25D366?logo=whatsapp&logoColor=white)
+![Gemini Fallback](https://img.shields.io/badge/Gemini-2.5_Flash-4285F4?logo=google&logoColor=white)
 ![Human Approval](https://img.shields.io/badge/Human_Approval-Required-FF0000)
 ![Idempotency UNIQUE](https://img.shields.io/badge/Idempotency-UNIQUE_key-00C853)
 ![Generic Template](https://img.shields.io/badge/Generic-Any_Business-FFC107)
-![Gemini Fallback](https://img.shields.io/badge/Gemini-Fallback-4285F4)
+![FREE Stack](https://img.shields.io/badge/FREE_Stack-No_Cloud_API-00BFA5)
+![Dubai UAE](https://img.shields.io/badge/Dubai-UAE-FF6D00)
+![Multi-Agent Ready](https://img.shields.io/badge/Multi_Agent-Ready-9C27B0)
+![No Auto Approve](https://img.shields.io/badge/No_Auto_Approve-Human_Only-D32F2F)
 
-Prod-grade Dubai Deal Desk Day 13 — Generic Approval System — Any Business, Not Just Real Estate — n8n 2.47.4 + Supabase + Telegram + 【entity-WhatsApp¦canonical_name=WhatsApp】 + Gemini
+Prod-grade Dubai Deal Desk Day 13 — Generic Approval System — Any Business, Not Just Real Estate — n8n 2.47.4 + Supabase + Telegram + WhatsApp + Gemini
 
-> Day 13/30 of 30-Day AI Sprint | FREE Stack | W1 Create + W2 Handler-Gate + W3 Timeout + W4 Routing | Telegram ✅ APPROVE / ❌ REJECT | 【entity-WhatsApp¦canonical_name=WhatsApp】 outbound ✅ | 7/8 live checks PASS, 1 Deferred
+> Day 13/30 of 30-Day AI Sprint | FREE Stack | W1 Create + W2 Handler-Gate + W3 Timeout + W4 Routing | Telegram ✅ APPROVE / ❌ REJECT | WhatsApp outbound ✅ | 7/8 live checks PASS, 1 Deferred
 Day 13/30 - Generic Approval System - Any business, not just real estate - n8n + Supabase + Telegram + WhatsApp + Human Approval + Idempotency + Reminder 20min + Expired 30min
 
 ## ✨ Features – Day 13 Upgrade (vs Day 12)
@@ -31,7 +35,7 @@ Day 13/30 - Generic Approval System - Any business, not just real estate - n8n +
 - 🔁 **Reliability** – `Always Output Data ON` + `idempotency_key UNIQUE` + `Response: Immediately` — prevents workflow stop on empty duplicate check.
 ## 🏗 Architecture – Day 13
 
-![Day 13 Generic Approval System](screenshots/day13-hero.jpg)
+![Architecture Day 13 – Dark Version](screenshots/day13-hero.jpg)
 
 ```mermaid
 flowchart TD
@@ -64,13 +68,16 @@ flowchart TD
         R -->|YES| S[Assign Approver]
         R -->|NO| T[Gemini Fallback]
     end
+    classDef primary fill:#1e293b,stroke:#3b82f6,stroke-width:2px,color:#f8fafc;
+    classDef success fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#ecfdf5;
+    classDef alert fill:#7f1d1d,stroke:#ef4444,stroke-width:2px,color:#fef2f2;
+    class B1,C1,D1,H,I,K,Q,R primary;
+    class F1,L,O,S,T success;
+    class E1,J,P alert;
 ```
 
 ---
 
-### Section 4 - Supabase Persistence Layer - Day 13
-
-```markdown
 ## 💾 Supabase Persistence Layer – Day 13
 
 **Table `generic_approval_queue`:**
@@ -89,7 +96,7 @@ flowchart TD
 - Seed: `discount`, `refund`, `urgent`
 
 **SQL files:** See `sql/01-generic_approval_queue.sql` → `05-age-orders-for-W3-test.sql`
-```
+
 ## ⏰ Idempotency Fix – Day 13 NEW
 
 ### Bug:
@@ -133,10 +140,10 @@ flowchart TD
 
 ### 📬 Telegram + WhatsApp Proof – Real
 
-*Subject:* ✅ NEW APPROVAL REQUEST - ORD-1016
-*Approval ID:* 339a05f5-... | Amount: 2500 | Customer: Test Customer
+Subject: ✅ NEW APPROVAL REQUEST - ORD-1016
+Approval ID: 339a05f5-... | Amount: 2500 | Customer: Test Customer
 
-*Subject:* ⏰ REMINDER - ORD-1018 - Waiting: 20 min - Action needed in 9 min
+Subject:⏰ REMINDER - ORD-1018 - Waiting: 20 min - Action needed in 9 min
 
 Subject: 🚨 TIMEOUT - APPROVAL EXPIRED - ORD-1019 - Waited: 40 min - Auto-closed by SYSTEM
 
@@ -187,7 +194,7 @@ Subject: 🚨 TIMEOUT - APPROVAL EXPIRED - ORD-1019 - Waited: 40 min - Auto-clos
 
 ## 📊 Evaluation
 
-See [docs/Day13-Evaluation-Matrix.md] — Day 13 rows 1-8: 7 PASS, 1 Deferred (Check 6 WhatsApp inbound to Day 14).
+See [Day 13 Evaluation Matrix](docs/Day13-Evaluation-Matrix.md) — Day 13 rows 1-8: 7 PASS, 1 Deferred (Check 6 WhatsApp inbound to Day 14).
 
 | Check | Result |
 | --- | --- |
@@ -218,8 +225,10 @@ See [docs/Day13-Evaluation-Matrix.md] — Day 13 rows 1-8: 7 PASS, 1 Deferred (C
 - LinkedIn: https://www.linkedin.com/in/toqeer-ahmad-498800220
 
 ## 📄 License
-See [LICENSE.md] — Same as Day 12. All rights reserved. No free copy / reuse without permission.
+
+See [LICENSE.md](LICENSE.md) — Same as Day 12. All rights reserved. No free copy / reuse without permission.
 
 ## 🔗 Related
-- Day 12: [https://github.com/Toqeer-Ahmad-ops/Enterprise-Dubai-Deal-Desk-FREE-Supervisor-Lite/tree/main]
+
+- Day 12: [Enterprise-Dubai-Deal-Desk-FREE-Supervisor-Lite](https://github.com/Toqeer-Ahmad-ops/Enterprise-Dubai-Deal-Desk-FREE-Supervisor-Lite/tree/main)
 - Day 13: This repo — Generic Approval System
